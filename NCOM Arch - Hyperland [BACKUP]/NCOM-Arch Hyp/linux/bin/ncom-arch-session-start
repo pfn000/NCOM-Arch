@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# NCOM Arch — Wayland/Hyprland session environment resolver & systemd user launcher.
+#
+# Resolves and validates XDG_RUNTIME_DIR, HYPRLAND_INSTANCE_SIGNATURE, and WAYLAND_DISPLAY
+# (preferring the current environment when validated against live Hyprland instances, falling
+# back to `hyprctl instances -j` and `$XDG_RUNTIME_DIR` socket discovery), imports ONLY the
+# 5 allowlisted graphical session variables into `systemctl --user`, and starts/restarts or
+# execs the NCOM Arch user services.
+#
+# Usage:
+#   ncom-arch-session-start                     # idempotent on-login start (bridge + overlay)
+#   ncom-arch-session-start --restart           # ordered restart + socket readiness check
+#   ncom-arch-session-start --import-only       # import allowlisted vars into systemd user mgr
+#   ncom-arch-session-start --check-env         # print validated allowlisted vars (no secrets)
+#   ncom-arch-session-start [--wait-bridge] --exec <bin> [args...]
+
+set -euo pipefail
+
+MODE="start"
+WAIT_BRIDGE=0
+EXEC_CMD=()
+
+ALLOWLIST_VARS=(
+    WAYLAND_DISPLAY
+    HYPRLAND_INSTANCE_SIGNATURE
+    XDG_CURRENT_DESKTOP
+    XDG_SESSION_TYPE
+    XDG_RUNTIME_DIR
+)
+
+log_err() {
+    printf 'ncom-arch-session-start: %s\n' "$*" >&2
+}
+
+usage() {
+    cat <<'USAGE'
+Usage: ncom-arch-session-start [OPTIONS] [--exec <binary> [args...]]
+
+Options:
+  --start           Import allowlisted session env and idempotently start units (default)
+  --restart         Import allowlisted session env, restart units in order, check socket
+  --import-only     Only resolve/validate and import allowlisted env vars into systemd --user
+  --check-env       Resolve/validate env and print the 5 allowlisted vars as KEY=VALUE
+  --wait-bridge     Before --exec (or after --restart), wait for ncom-hyprland.sock
+  --exec <bin> ...  Resolve/validate env, sync if needed, and exec <bin> directly
+  -h, --help        Show this help
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --start)
+            MODE="start"
+            shift
+            ;;
+        --restart)
+            MODE="restart"
+            shift
+            ;;
+        --import-only)
+            MODE="import-only"
+            shift
+            ;;
+        --check-env)
+            MODE="check-env"
+            shift
+            ;;
+        --wait-bridge)
+            WAIT_BRIDGE=1
+            shift
+            ;;
+        --exec)
+            MODE="exec"
+            shift
+            if [[ $# -eq 0 ]]; then
+                log_err "--exec requires a binary path"
+                exit 2
+            fi
+            EXEC_CMD=("$@")
+            break
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            log_err "unknown option: $1"
+            exit 2
+            ;;
+    esac
+done
+
+resolve_once() {
+    local runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    if [[ ! -d "$runtime_dir" ]]; then
+        return 1
+    fi
+
+    local resolved
+    resolved="$(
+        XDG_RUNTIME_DIR="$runtime_dir" \
+        CURRENT_HIS="${HYPRLAND_INSTANCE_SIGNATURE:-}" \
+        CURRENT_WD="${WAYLAND_DISPLAY:-}" \
+        python3 - <<'PY'
+import json
+import os
+import stat
+import subprocess
+import sys
+
+runtime_dir = os.environ["XDG_RUNTIME_DIR"]
+cur_his = os.environ.get("CURRENT_HIS", "").strip()
+cur_wd = os.environ.get("CURRENT_WD", "").strip()
+hypr_root = os.path.join(runtime_dir, "hypr")
+
+def is_sock(path: str) -> bool:
+    try:
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+def his_dir_valid(his: str) -> bool:
+    if not his or "/" in his or his in (".", ".."):
+        return False
+    d = os.path.join(hypr_root, his)
+    return os.path.isdir(d)
+
+def wd_valid(wd: str) -> bool:
+    if not wd or "/" in wd or wd in (".", "..") or wd.endswith(".lock"):
+        return False
+    return is_sock(os.path.join(runtime_dir, wd))
+
+instances = []
+try:
+    proc = subprocess.run(
+        ["hyprctl", "instances", "-j"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        timeout=3,
+        check=False,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        data = json.loads(proc.stdout)
+        if isinstance(data, list):
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                inst = str(item.get("instance", "")).strip()
+                wl = str(item.get("wl_socket", "")).strip()
+                ts = item.get("time", 0)
+                try:
+                    ts = int(ts)
+                except (TypeError, ValueError):
+                    ts = 0
+                if his_dir_valid(inst) and wd_valid(wl):
+                    instances.append((ts, inst, wl))
+except Exception:
+    pass
+
+chosen_his = ""
+chosen_wd = ""
+
+# 1. Prefer current env if validated against live hyprctl instances.
+if instances and cur_his:
+    for _ts, inst, wl in sorted(instances, key=lambda x: x[0], reverse=True):
+        if inst == cur_his:
+            chosen_his = inst
+            chosen_wd = cur_wd if wd_valid(cur_wd) else wl
+            break
+
+# 2. Otherwise pick newest live instance from hyprctl instances -j.
+if not chosen_his and instances:
+    _ts, inst, wl = sorted(instances, key=lambda x: x[0], reverse=True)[0]
+    chosen_his = inst
+    chosen_wd = wl
+
+# 3. Fallback: validate current env directly against sockets on disk.
+if not chosen_his and his_dir_valid(cur_his) and wd_valid(cur_wd):
+    chosen_his = cur_his
+    chosen_wd = cur_wd
+
+# 4. Fallback: discover newest Hyprland instance dir and wayland-* socket under XDG_RUNTIME_DIR.
+if not chosen_his and os.path.isdir(hypr_root):
+    cand_his = []
+    try:
+        for entry in os.scandir(hypr_root):
+            if not entry.is_dir():
+                continue
+            sock_path = os.path.join(entry.path, ".socket.sock")
+            has_sock = 1 if is_sock(sock_path) else 0
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                mtime = 0
+            cand_his.append((has_sock, mtime, entry.name))
+    except OSError:
+        pass
+    if cand_his:
+        cand_his.sort(reverse=True)
+        chosen_his = cand_his[0][2]
+
+if not chosen_wd:
+    if wd_valid(cur_wd):
+        chosen_wd = cur_wd
+    else:
+        cand_wd = []
+        try:
+            for entry in os.scandir(runtime_dir):
+                name = entry.name
+                if not name.startswith("wayland-") or name.endswith(".lock"):
+                    continue
+                if is_sock(entry.path):
+                    try:
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        mtime = 0
+                    cand_wd.append((mtime, name))
+        except OSError:
+            pass
+        if cand_wd:
+            cand_wd.sort(reverse=True)
+            chosen_wd = cand_wd[0][1]
+
+if not (his_dir_valid(chosen_his) and wd_valid(chosen_wd)):
+    sys.exit(1)
+
+print(f"{chosen_his}\t{chosen_wd}")
+PY
+    )" || return 1
+
+    local his wd
+    IFS=$'\t' read -r his wd <<< "$resolved"
+    if [[ -z "$his" || -z "$wd" ]]; then
+        return 1
+    fi
+
+    export XDG_RUNTIME_DIR="$runtime_dir"
+    export HYPRLAND_INSTANCE_SIGNATURE="$his"
+    export WAYLAND_DISPLAY="$wd"
+    export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Hyprland}"
+    export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+    return 0
+}
+
+resolve_with_retry() {
+    local max_wait="${NCOM_SESSION_WAIT_SECS:-4}"
+    local attempts=$(( max_wait * 4 ))
+    if (( attempts < 1 )); then
+        attempts=1
+    fi
+    local i
+    for (( i = 0; i < attempts; i++ )); do
+        if resolve_once; then
+            return 0
+        fi
+        if (( i + 1 < attempts )); then
+            sleep 0.25
+        fi
+    done
+    return 1
+}
+
+import_systemd_env() {
+    if ! command -v systemctl >/dev/null 2>&1; then
+        return 0
+    fi
+    systemctl --user import-environment "${ALLOWLIST_VARS[@]}" >/dev/null 2>&1 || return 1
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd "${ALLOWLIST_VARS[@]}" >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
+sync_systemd_env_if_stale() {
+    if ! command -v systemctl >/dev/null 2>&1; then
+        return 0
+    fi
+    local mgr_env
+    mgr_env="$(systemctl --user show-environment 2>/dev/null || true)"
+    if [[ -z "$mgr_env" ]]; then
+        return 0
+    fi
+    local need_import=0
+    if ! grep -Fxq "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}" <<< "$mgr_env"; then
+        need_import=1
+    fi
+    if ! grep -Fxq "HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE}" <<< "$mgr_env"; then
+        need_import=1
+    fi
+    if [[ "$need_import" -eq 1 ]]; then
+        import_systemd_env || true
+    fi
+}
+
+socket_is_listening() {
+    local sock="$1"
+    [[ -S "$sock" ]] || return 1
+    if [[ "${NCOM_SKIP_SOCK_CONNECT:-0}" == "1" ]]; then
+        return 0
+    fi
+    python3 - "$sock" <<'SOCKPY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(0.5)
+try:
+    s.connect(sys.argv[1])
+    sys.exit(0)
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+SOCKPY
+}
+
+wait_for_bridge_socket() {
+    local sock="${NCOM_BRIDGE_SOCKET:-${XDG_RUNTIME_DIR}/ncom-hyprland.sock}"
+    local max_wait="${NCOM_BRIDGE_WAIT_SECS:-6}"
+    local attempts=$(( max_wait * 4 ))
+    if (( attempts < 1 )); then
+        attempts=1
+    fi
+    local i
+    for (( i = 0; i < attempts; i++ )); do
+        if socket_is_listening "$sock"; then
+            return 0
+        fi
+        if (( i + 1 < attempts )); then
+            sleep 0.25
+        fi
+    done
+    log_err "bridge socket not listening at ${sock} after ${max_wait}s"
+    return 1
+}
+
+if ! resolve_with_retry; then
+    log_err "could not locate an active Hyprland/Wayland session under ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    exit 1
+fi
+
+case "$MODE" in
+    check-env)
+        printf 'XDG_RUNTIME_DIR=%s\n' "$XDG_RUNTIME_DIR"
+        printf 'HYPRLAND_INSTANCE_SIGNATURE=%s\n' "$HYPRLAND_INSTANCE_SIGNATURE"
+        printf 'WAYLAND_DISPLAY=%s\n' "$WAYLAND_DISPLAY"
+        printf 'XDG_CURRENT_DESKTOP=%s\n' "$XDG_CURRENT_DESKTOP"
+        printf 'XDG_SESSION_TYPE=%s\n' "$XDG_SESSION_TYPE"
+        ;;
+    import-only)
+        import_systemd_env
+        ;;
+    start)
+        import_systemd_env
+        # Idempotent start: concurrent WantedBy=graphical-session.target start is a no-op.
+        systemctl --user start ncom-hyprland.service ncom-overlay.service
+        ;;
+    restart)
+        import_systemd_env
+        # Single systemd job; unit ordering (Requires + After) restarts bridge before overlay.
+        systemctl --user restart ncom-hyprland.service ncom-overlay.service
+        wait_for_bridge_socket
+        systemctl --user is-active --quiet ncom-hyprland.service
+        systemctl --user is-active --quiet ncom-overlay.service
+        ;;
+    exec)
+        sync_systemd_env_if_stale
+        if [[ "$WAIT_BRIDGE" -eq 1 ]]; then
+            wait_for_bridge_socket
+        fi
+        exec "${EXEC_CMD[@]}"
+        ;;
+esac

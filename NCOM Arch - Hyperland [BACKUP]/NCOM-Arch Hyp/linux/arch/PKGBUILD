@@ -1,0 +1,123 @@
+# Maintainer: NCOM Systems
+# Offline-local Arch Linux package for NCOM Arch (Hyprland + Noctalia).
+#
+# Build from this directory inside a local NCOM-Arch checkout:
+#   cd linux/arch && makepkg -f
+# Or install directly:
+#   cd linux/arch && makepkg -si
+# Override local checkout path if building from an external build directory:
+#   NCOM_ARCH_SRC=/path/to/NCOM-Arch makepkg -f
+
+pkgname=ncom-arch-hyprland
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="NCOM Arch gesture-driven window system and adaptive Liquid Glass overlay for Hyprland + Noctalia"
+arch=('x86_64' 'aarch64')
+url="https://github.com/NCOM-Systems/NCOM-Arch"
+license=('LicenseRef-NCOM-Arch')
+depends=('hyprland>=0.57' 'wayland' 'systemd' 'python' 'glibc' 'gcc-libs')
+makedepends=('cargo' 'rust')
+optdepends=(
+    'noctalia: native Noctalia bar and dock integration'
+    'uwsm: Wayland systemd graphical session management'
+)
+options=('!lto')
+install=ncom-arch-hyprland.install
+source=()
+sha256sums=()
+
+_ncom_src() {
+    local candidate="${NCOM_ARCH_SRC:-${startdir}/../..}"
+    if [[ ! -d "$candidate" ]]; then
+        error "Local NCOM-Arch checkout not found at: ${candidate}"
+        error "Run makepkg from linux/arch/ inside the checkout or set NCOM_ARCH_SRC=/path/to/NCOM-Arch"
+        return 1
+    fi
+    (cd -- "$candidate" && pwd)
+}
+
+prepare() {
+    local src
+    src="$(_ncom_src)"
+
+    local required=(
+        "Cargo.toml"
+        "install.sh"
+        "uninstall.sh"
+        "linux/hyprland/ncom-arch.lua"
+        "linux/bin/ncom-arch-session-start"
+        "linux/systemd/ncom-hyprland.service"
+        "linux/systemd/ncom-overlay.service"
+        "linux/README.md"
+    )
+    local rel
+    for rel in "${required[@]}"; do
+        if [[ ! -e "${src}/${rel}" ]]; then
+            error "Missing required checkout file: ${src}/${rel}"
+            return 1
+        fi
+    done
+}
+
+build() {
+    local src
+    src="$(_ncom_src)"
+
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    local cargo_args=(
+        build
+        --release
+        --manifest-path "${src}/Cargo.toml"
+        -p ncom-hyprland
+        -p ncom-overlay
+    )
+
+    if [[ -f "${src}/Cargo.lock" && "${NCOM_CARGO_LOCKED:-1}" == "1" ]]; then
+        cargo_args+=(--locked)
+    fi
+
+    if [[ "${NCOM_CARGO_OFFLINE:-auto}" == "1" ]]; then
+        cargo_args+=(--offline)
+    elif [[ "${NCOM_CARGO_OFFLINE:-auto}" == "auto" ]]; then
+        if cargo metadata --manifest-path "${src}/Cargo.toml" --locked --offline --format-version 1 >/dev/null 2>&1; then
+            cargo_args+=(--offline)
+        fi
+    fi
+
+    cargo "${cargo_args[@]}"
+}
+
+package() {
+    local src
+    src="$(_ncom_src)"
+
+    # Packaged binaries
+    install -Dm755 "${srcdir}/target/release/ncom-hyprland" \
+        "${pkgdir}/usr/bin/ncom-hyprland"
+    install -Dm755 "${srcdir}/target/release/ncom-overlay" \
+        "${pkgdir}/usr/bin/ncom-overlay"
+    install -Dm755 "${src}/linux/bin/ncom-arch-session-start" \
+        "${pkgdir}/usr/bin/ncom-arch-session-start"
+
+    # Systemd user units
+    install -Dm644 "${src}/linux/systemd/ncom-hyprland.service" \
+        "${pkgdir}/usr/lib/systemd/user/ncom-hyprland.service"
+    install -Dm644 "${src}/linux/systemd/ncom-overlay.service" \
+        "${pkgdir}/usr/lib/systemd/user/ncom-overlay.service"
+
+    # Shared module, unit copies, and reversible user setup scripts
+    install -Dm644 "${src}/linux/hyprland/ncom-arch.lua" \
+        "${pkgdir}/usr/share/${pkgname}/hyprland/ncom-arch.lua"
+    install -Dm644 "${src}/linux/systemd/ncom-hyprland.service" \
+        "${pkgdir}/usr/share/${pkgname}/systemd/ncom-hyprland.service"
+    install -Dm644 "${src}/linux/systemd/ncom-overlay.service" \
+        "${pkgdir}/usr/share/${pkgname}/systemd/ncom-overlay.service"
+    install -Dm755 "${src}/install.sh" \
+        "${pkgdir}/usr/share/${pkgname}/install.sh"
+    install -Dm755 "${src}/uninstall.sh" \
+        "${pkgdir}/usr/share/${pkgname}/uninstall.sh"
+
+    # Documentation
+    install -Dm644 "${src}/linux/README.md" \
+        "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
