@@ -1,6 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["crates/ncom-core", "crates/ncom-ffi", "crates/ncomd"]
+members = [
+    "crates/ncom-core",
+    "crates/ncom-ffi",
+    "crates/ncomd",
+    "crates/ncom-hyprland",
+    "crates/ncom-overlay",
+    "crates/ncom-wallpaper",
+    "crates/ncom-renderer",
+    "crates/ouijaboard", "crates/ncom-phone", "crates/ncom-folders",
+    "crates/ncom-files",
+]
 
 [workspace.package]
 version = "0.1.0"

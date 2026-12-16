@@ -1,0 +1,22 @@
+post_install() {
+    cat <<'MSG'
+==> NCOM Arch (ncom-arch-hyprland) binaries and user units are installed.
+==> To enable NCOM Arch for your user (wires ~/.config/hypr/ncom-arch.lua,
+==> preserves Noctalia, creates backups, and enables reboot persistence):
+==>
+==>   /usr/share/ncom-arch-hyprland/install.sh --use-system
+==>
+==> To remove your user configuration cleanly at any time:
+==>
+==>   /usr/share/ncom-arch-hyprland/uninstall.sh
+MSG
+}
+
+post_upgrade() {
+    cat <<'MSG'
+==> NCOM Arch (ncom-arch-hyprland) was upgraded.
+==> Refresh your user Hyprland module and restart services with:
+==>
+==>   /usr/share/ncom-arch-hyprland/install.sh --use-system --yes
+MSG
+}

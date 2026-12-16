@@ -1,0 +1,20 @@
+[Unit]
+Description=NCOM Arch Adaptive Glass Wayland Overlay
+Documentation=https://github.com/NCOM-Systems/NCOM-Arch
+PartOf=graphical-session.target
+Requires=ncom-hyprland.service
+After=graphical-session-pre.target wayland-session-waitenv.service ncom-hyprland.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ncom-arch-session-start --wait-bridge --exec /usr/bin/ncom-overlay
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical-session.target
