@@ -1,0 +1,2 @@
+name: detail_guard
+description: Enforce consistency and attention to detail on visual work — inspect real frames against a defect checklist (backwards, overlays, direction, placement, alignment, consistency, state truth), diff before/after frames, fix and re-verify before claiming anything looks right.

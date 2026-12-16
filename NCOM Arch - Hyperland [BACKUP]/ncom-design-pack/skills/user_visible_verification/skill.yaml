@@ -1,0 +1,23 @@
+name: user_visible_verification
+title: User-Visible Verification
+description: Prove a user-facing fix where the user actually sees it, and stop a fix loop after two failed attempts.
+category: Work and knowledge
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:f1ecf4ea-72fb-4f30-a06f-ea10f13ea779
+  - message:assistant-msg-d845216f-a432-4c65-9962-b5eb07528473
+  - message:721851ee-add0-4567-8e7c-81b68efbb4b6
+  - /home/hatch/workspace/custom-skills/common-sense/SKILL.md
+  - /home/hatch/workspace/custom-skills/desktop-mcp/SKILL.md
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: Within 14 days, no run in the evidence claims a user-facing fix as fixed, verified, live, or playing on server-side evidence alone, and no fix loop on one user-visible problem passes two failed attempts without a plain flag and a pause for the user choice.
+    window_days: 14
+  needs_review: false
+  rationale: The window's central failure was treating server-side checks as user-visible proof. Saidie reported the desktop mirror as a black screen (message:f1ecf4ea-72fb-4f30-a06f-ea10f13ea779) while the assistant later accounted that it had told her it was fixed at least five times, with every server check saying 200 and live (message:assistant-msg-d845216f-a432-4c65-9962-b5eb07528473), and she said she no longer trusted it. The same shape recurred with Straitly and OpenCode, where progress was claimed while the config key slot stayed empty and three keys were burned (message:721851ee-add0-4567-8e7c-81b68efbb4b6). The existing common-sense skill says to verify a fix with a real check and to flag a fix loop, but it is generic, it is not managed by this loop, and a 200 response was read as a real check. The desktop-mcp skill records the mixed-content and MagicDNS limits but does not state the proof rule. This new managed skill names the exact distinction, requires the user's own-device confirmation, caps a loop at two attempts, and requires a config read-back before claiming a connection, so the next live fix cannot repeat the same false verified claim.
+  review_after: 2026-12-19T20:16:58.320737+00:00
+  reviewed_at: 2026-12-05T20:16:58.320737+00:00
+  run_id: sirun_4fc3b76769a9458b9b567c0e3e76a513

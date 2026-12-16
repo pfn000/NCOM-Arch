@@ -1,0 +1,5 @@
+name: kotlin-skiko-native-ui
+title: Kotlin Skiko Native UI
+description: Build NCOM desktop UI as native Kotlin/Native plus Skiko raster programs on Saidie's Arch laptop, with the proven toolchain, redeploy discipline, and real-material bar.
+category: Work and knowledge
+include_in_prompt: true

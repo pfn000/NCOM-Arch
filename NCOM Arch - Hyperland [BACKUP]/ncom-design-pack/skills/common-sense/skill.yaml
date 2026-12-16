@@ -1,0 +1,5 @@
+name: "common-sense"
+title: "Common Sense"
+description: "Apply plain common sense to any task: catch duplicates and mismatches, notice when something looks wrong, own mistakes and fix them, and adapt tools built for other systems."
+category: "Work and knowledge"
+include_in_prompt: true

@@ -1,0 +1,5 @@
+name: "tailscale-live-device"
+title: "Tailscale Live Device"
+description: "Reach Saidie's own Arch + Hyprland laptop (ncomsystems-quiaboard) live over Tailscale: SSH, jena-eyes live desktop vision, Jena Stage co-working view, baseline checks, cleanup, config changes, low-RAM build discipline, scoped sudo grants, and waking the laptop from anywhere with a cloud wake sender (tincan relay, ESP32, Pi, or a JetKVM IP-KVM that also types at the login/BIOS screen). Use when she points Jena at her own computer or device to take it over, debug it, wake it, or run programs on it live."
+category: "Work and knowledge"
+include_in_prompt: true

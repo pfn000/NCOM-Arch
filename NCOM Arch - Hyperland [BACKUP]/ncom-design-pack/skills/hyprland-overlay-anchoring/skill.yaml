@@ -1,0 +1,5 @@
+name: "hyprland_overlay_anchoring"
+title: "Hyprland Overlay Anchoring"
+description: "Make layer-shell overlay controls (window chrome, pills, dials) stay locked to their window during drags by measuring render latency first — optimistic state, damage-region repaint, release builds, compositor animation off — and prove anchoring at real hand speed, with honest Hyprland glass-rendering limits."
+category: "Work and knowledge"
+include_in_prompt: true

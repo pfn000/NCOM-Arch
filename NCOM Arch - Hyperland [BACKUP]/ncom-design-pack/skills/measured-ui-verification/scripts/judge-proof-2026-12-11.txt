@@ -1,0 +1,31 @@
+== current build (kotlin5) ==
+FAIL  T1 hue-bleed Pictures (front R>B under orange sun)
+      sun=(255, 154, 84) front=(74, 82, 100) front R-B=-26
+FAIL  T2 neutral Downloads (no fixed blue tint)
+      front=(82, 98, 139) |R-B|=57 sat=0.41
+FAIL  T3 no hairline / white-card straight edge
+      strongest line coverage = 78% of columns (Pictures y=0.32); fail if >50%
+FAIL  T4 hard folder silhouette (edge step>20 both sides, tab rises >5%)
+      left edge y=0.41 step=7.1; right edge y=0.52 step=4.6
+FAIL  T5 empty Documents shows no papers (zone lum<170)
+      paper-zone median=(244, 245, 250) lum=245
+FAIL  T6 hue zones in frost (centre warmer than left by >10)
+      centre=(74, 82, 100) left=(94, 101, 116) warm-zone delta=-4
+VERDICT: FAILURES PRESENT
+exit=1
+
+== synthetic passing fixture ==
+PASS  T1 hue-bleed Pictures (front R>B under orange sun)
+      sun=(255, 154, 84) front=(168, 122, 88) front R-B=80
+PASS  T2 neutral Downloads (no fixed blue tint)
+      front=(150, 152, 155) |R-B|=5 sat=0.03
+PASS  T3 no hairline / white-card straight edge
+      strongest line coverage = 4% of columns (Pictures y=0.29); fail if >50%
+PASS  T4 hard folder silhouette (edge step>20 both sides, tab rises >5%)
+      left edge y=0.45 step=60.0; right edge y=0.37 step=60.0
+PASS  T5 empty Documents shows no papers (zone lum<170)
+      paper-zone median=(58, 64, 78) lum=64
+PASS  T6 hue zones in frost (centre warmer than left by >10)
+      centre=(168, 122, 88) left=(96, 100, 112) warm-zone delta=96
+VERDICT: ALL PASS
+exit=0

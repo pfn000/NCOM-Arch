@@ -1,0 +1,5 @@
+name: measured-ui-verification
+title: Measured UI Verification
+description: Prove a UI build matches its reference with pixel measurements and scripted acceptance tests that fail the bad build and pass a spec-built fixture, instead of impression-based claims.
+category: Work and knowledge
+include_in_prompt: true

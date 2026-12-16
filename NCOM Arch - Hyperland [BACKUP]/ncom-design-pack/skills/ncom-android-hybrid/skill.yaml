@@ -1,0 +1,5 @@
+name: ncom-android-hybrid
+title: NCOM Android Hybrid
+description: Build the NCOM hybrid distro (Arch base plus native Android) with the verified binder foundation, hardware-honest Phase A routes, gesture and control daemons, and checker discipline.
+category: Work and knowledge
+include_in_prompt: true
