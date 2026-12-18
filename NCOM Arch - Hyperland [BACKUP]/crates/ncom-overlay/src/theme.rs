@@ -6,10 +6,10 @@
 //! razor-crisp dual-edge specular rims (luminous inner rim + subtle outer counter-stroke)
 //! so one glass treatment adapts effortlessly to BOTH light and dark desktops.
 //!
-//! Strict standing palette rules:
-//! - ZERO purple, blue, or indigo anywhere.
-//! - Primary accent: warm vermilion orange `#E85002`.
-//! - Any text/icon placed on `#E85002` MUST be pure black `#111111` (never white).
+//! Palette rules (Saidie, updated 2026-12-11): the close arc / accent is
+//! scene blue, sampled from the wallpaper accent file with a blue fallback.
+//! The old vermilion-orange accent is retired; she objected to the arc being
+//! changed to orange. Purple/indigo hues stay prohibited.
 
 use crate::protocol::ThemeMode;
 use tiny_skia::Color;
@@ -42,7 +42,7 @@ impl Rgba {
     }
 }
 
-/// Signature accent `#E85002` and mandatory pure-black ink `#111111` on accent surfaces.
+/// Scene-sampled accent (blue fallback 95,177,242) and pure-black ink on accent surfaces.
 pub fn accent() -> Rgba {
     use std::sync::Mutex;
     use std::time::SystemTime;
@@ -66,13 +66,13 @@ pub fn accent() -> Rgba {
     Rgba::new(95, 177, 242, 0xFF)
 }
 pub fn accent_soft() -> Rgba { accent().with_alpha(0x42) }
-pub const ACCENT_ORANGE: Rgba = Rgba::new(95, 177, 242, 0xFF);
-pub const ACCENT_ORANGE_SOFT: Rgba = Rgba::new(95, 177, 242, 0x42);
+pub const ACCENT_SCENE_BLUE: Rgba = Rgba::new(95, 177, 242, 0xFF);
+pub const ACCENT_SCENE_BLUE_SOFT: Rgba = Rgba::new(95, 177, 242, 0x42);
 pub const INK_ON_ACCENT: Rgba = Rgba::new(0x11, 0x11, 0x11, 0xFF);
-/// Warm ember crimson for destructive close feedback (zero blue/purple).
+/// Warm ember crimson for destructive close feedback only, never the resting arc.
 pub const EMBER_CLOSE: Rgba = Rgba::new(0xD6, 0x3A, 0x1A, 0xFF);
 pub const EMBER_CLOSE_SOFT: Rgba = Rgba::new(0xD6, 0x3A, 0x1A, 0x3A);
-/// Warm sage-olive for subtle active indicators (strictly green-warm, zero blue bias).
+/// Warm sage-olive for subtle active indicators.
 pub const SAGE_ACTIVE: Rgba = Rgba::new(0x52, 0x8F, 0x50, 0xFF);
 
 /// Resolved adaptive Liquid Glass tokens for the current frame.
@@ -231,7 +231,8 @@ impl GlassPalette {
     }
 }
 
-/// Returns true if a color falls anywhere in prohibited blue / indigo / purple hues.
+/// Returns true if a color falls in prohibited purple / indigo hues.
+/// Scene blue is the accent and is allowed (Saidie 2026-12-11).
 pub fn is_prohibited_hue(c: Rgba) -> bool {
     let r = c.r as f32 / 255.0;
     let g = c.g as f32 / 255.0;
@@ -253,7 +254,7 @@ pub fn is_prohibited_hue(c: Rgba) -> bool {
     } else {
         60.0 * (((r - g) / delta) + 4.0)
     };
-    (180.0..=325.0).contains(&hue) || (c.b > c.r && c.b > c.g)
+    (250.0..=325.0).contains(&hue)
 }
 
 #[cfg(test)]
@@ -261,10 +262,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zero_blue_purple_or_indigo_in_entire_palette() {
+    fn no_purple_or_indigo_and_accent_is_scene_blue_not_orange() {
         let constants = [
-            ("ACCENT_ORANGE", ACCENT_ORANGE),
-            ("ACCENT_ORANGE_SOFT", ACCENT_ORANGE_SOFT),
+            ("ACCENT_SCENE_BLUE", ACCENT_SCENE_BLUE),
+            ("ACCENT_SCENE_BLUE_SOFT", ACCENT_SCENE_BLUE_SOFT),
             ("INK_ON_ACCENT", INK_ON_ACCENT),
             ("EMBER_CLOSE", EMBER_CLOSE),
             ("EMBER_CLOSE_SOFT", EMBER_CLOSE_SOFT),
@@ -273,6 +274,9 @@ mod tests {
         for (name, c) in constants {
             assert!(!is_prohibited_hue(c), "Constant {name} has prohibited hue: {c:?}");
         }
+        // Her correction: arc/accent is scene blue, never orange again.
+        assert!(ACCENT_SCENE_BLUE.b > ACCENT_SCENE_BLUE.r, "accent must read blue");
+        assert!(!(ACCENT_SCENE_BLUE.r > 200 && ACCENT_SCENE_BLUE.g < 120), "accent must not be orange");
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             for hc in [false, true] {
                 let pal = GlassPalette::adaptive(mode, hc);
@@ -293,7 +297,7 @@ mod tests {
 
     #[test]
     fn accent_text_is_pure_black() {
-        assert_eq!(ACCENT_ORANGE, Rgba::new(95, 177, 242, 0xFF));
+        assert_eq!(ACCENT_SCENE_BLUE, Rgba::new(95, 177, 242, 0xFF));
         assert_eq!(INK_ON_ACCENT, Rgba::new(0x11, 0x11, 0x11, 0xFF));
     }
 }

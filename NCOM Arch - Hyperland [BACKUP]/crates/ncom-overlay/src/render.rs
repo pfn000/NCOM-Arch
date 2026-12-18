@@ -1086,7 +1086,7 @@ impl Renderer {
             win.info.title.clone()
         };
 
-        // Header + accent pill badge (black #111111 ink on #E85002!)
+        // Header + accent pill badge (black ink on scene-blue accent)
         let badge_text = if win.info.pinned {
             "PINNED"
         } else if win.info.floating {
@@ -1567,7 +1567,7 @@ mod tests {
     use crate::theme::is_prohibited_hue;
 
     #[test]
-    fn renders_both_light_and_dark_frames_with_zero_prohibited_pixels() {
+    fn renders_both_light_and_dark_frames_with_no_purple_or_indigo_pixels() {
         let renderer = Renderer::new();
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let mut ctrl = OverlayController::new();

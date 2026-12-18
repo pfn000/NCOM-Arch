@@ -187,6 +187,7 @@ impl AppState {
                 .iter()
                 .filter_map(|r| quantize_region(*r, out.width as i32, out.height as i32))
                 .collect();
+            let mut input_region_changed = false;
             if quantized != out.last_input_regions {
                 if let Ok(region) = Region::new(&self.compositor) {
                     for &(x, y, w, h) in &quantized {
@@ -195,6 +196,7 @@ impl AppState {
                     out.layer
                         .wl_surface()
                         .set_input_region(Some(region.wl_region()));
+                    input_region_changed = true;
                 }
                 out.last_input_regions = quantized;
             }
@@ -324,6 +326,14 @@ impl AppState {
                 damage = vec![full];
             }
             if damage.is_empty() {
+                // set_input_region is double-buffered: without a commit the
+                // fullscreen capture region for an active gesture never
+                // applies, and the pointer release outside the tiny control
+                // rect is lost (arc flick-close silently did nothing,
+                // measured live 2026-12-18). Commit region-only changes.
+                if input_region_changed {
+                    out.layer.wl_surface().commit();
+                }
                 out.cached_view = Some(view);
                 continue;
             }
