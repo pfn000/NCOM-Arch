@@ -211,6 +211,96 @@ impl Renderer {
         Some(pixmap)
     }
 
+    /// Dial glass layer: ONLY the band alpha shapes (+ cast shadow) for
+    /// the ncom-dial-glass surface that hyprliquid refracts. Geometry is
+    /// identical to the marks layer (same J-path, same covered-rect
+    /// clipping) so knurl/numerals/index land exactly on the glass.
+    pub fn render_dial_glass(
+        &self,
+        view: &OutputView,
+        px_w: u32,
+        px_h: u32,
+        scale: f32,
+    ) -> Option<Pixmap> {
+        let mut pixmap = Pixmap::new(px_w.max(1), px_h.max(1))?;
+        let mut pm = pixmap.as_mut();
+        for w in &view.windows {
+            for (dial_opt, horizontal) in [(w.dial, false), (w.hdial, true)] {
+                let Some(d) = dial_opt else { continue };
+                if d.alpha <= 0.01 {
+                    continue;
+                }
+                let a = d.alpha;
+                let rect = w.rect;
+                let half = if horizontal {
+                    crate::controller::hdial_path_len(rect) / 2.0
+                } else {
+                    crate::controller::dial_path_len(rect) / 2.0
+                };
+                let covered_rects = if horizontal { &w.hdial_covered_rects } else { &w.dial_covered_rects };
+                let point_covered = |x: f64, y: f64| -> bool {
+                    covered_rects.iter().any(|r| r.inflate(9.0, 9.0).contains(x, y))
+                };
+                let band_path = |offset: f64| -> Vec<tiny_skia::Path> {
+                    let mut paths = Vec::new();
+                    let mut pb = PathBuilder::new();
+                    let mut sp = -half + 8.5;
+                    let mut drawing = false;
+                    while sp <= half {
+                        let (px, py, nx, ny) = if horizontal {
+                            crate::controller::hdial_path_point(rect, sp)
+                        } else {
+                            crate::controller::dial_path_point(rect, sp)
+                        };
+                        if point_covered(px, py) {
+                            if drawing {
+                                if let Some(path) = pb.finish() { paths.push(path); }
+                                pb = PathBuilder::new();
+                                drawing = false;
+                            }
+                        } else {
+                            let x = (px + nx * offset) as f32 * scale;
+                            let y = (py + ny * offset) as f32 * scale;
+                            if !drawing {
+                                pb.move_to(x, y);
+                                drawing = true;
+                            } else {
+                                pb.line_to(x, y);
+                            }
+                        }
+                        sp += 3.0;
+                        if sp > half - 8.5 {
+                            break;
+                        }
+                    }
+                    if drawing {
+                        if let Some(path) = pb.finish() { paths.push(path); }
+                    }
+                    paths
+                };
+                // Cast shadow just inside the band (under the glass).
+                for path in band_path(-10.5) {
+                    stroke_path(&mut pm, &path, Rgba::new(0, 0, 0, (90.0 * a) as u8), 5.0 * scale, LineCap::Round);
+                }
+                // The glass itself: translucent accent-tinted alpha shape.
+                // hyprliquid refracts the backdrop through this alpha;
+                // tint stays dark/smoked so marks above stay legible.
+                for path in band_path(0.0) {
+                    let fill_a = (if d.dragging { 0xB0 } else { 0x8C }) as f64 * a;
+                    let acc = accent();
+                    let glass = Rgba::new(
+                        (14.0 + acc.r as f64 * 0.16) as u8,
+                        (16.0 + acc.g as f64 * 0.16) as u8,
+                        (20.0 + acc.b as f64 * 0.16) as u8,
+                        fill_a as u8,
+                    );
+                    stroke_path(&mut pm, &path, glass, 17.0 * scale, LineCap::Round);
+                }
+            }
+        }
+        Some(pixmap)
+    }
+
     /// Damage-region render: clear only `damage` (logical coords) on the
     /// persistent surface and redraw the scene elements intersecting it.
     /// Returns false when the surface had to be (re)created, meaning the
@@ -818,55 +908,12 @@ impl Renderer {
                     }
                     paths
                 };
-                // Cylinder shading: dark base, bright center ridge, edge
-                // shadows — the band reads as a rounded metal rim.
-                // Cast shadow just inside the band: tight edge + real
-                // shadow = solid physical object (design language axis 1).
-                for path in band_path(-10.5) {
-                    stroke_path(pm, &path, Rgba::new(0, 0, 0, (90.0 * a) as u8), 5.0 * s, LineCap::Round);
-                }
-                for path in band_path(0.0) {
-                    let fill_a = (if d.dragging { 0xD8 } else { 0xB8 }) as f64 * a;
-                    // Dark translucent glass tinted with the scene accent:
-                    // content hue shows through, never flat grey wash
-                    // (measured glass criteria; liquid-glass-ui pick).
-                    let acc = accent();
-                    let glass = Rgba::new(
-                        (14.0 + acc.r as f64 * 0.16) as u8,
-                        (16.0 + acc.g as f64 * 0.16) as u8,
-                        (20.0 + acc.b as f64 * 0.16) as u8,
-                        fill_a as u8,
-                    );
-                    // Round caps (radius = half band width): ends are
-                    // semicircles, inner radius = outer radius - band
-                    // width on the corner's own center (Saidie).
-                    stroke_path(pm, &path, glass, 17.0 * s, LineCap::Round);
-                }
-                // Outer edge emission: scene-blue light bleeding through
-                // the glass rim (glass-slab pick), specified emission at
-                // the rim only, soft halo falling off outward.
-                for path in band_path(9.6) {
-                    stroke_path(pm, &path, accent().with_alpha((52.0 * a) as u8), 3.2 * s, LineCap::Round);
-                }
-                for path in band_path(8.4) {
-                    stroke_path(pm, &path, accent().with_alpha((150.0 * a) as u8), 1.4 * s, LineCap::Round);
-                }
-                // Concentric edge definition on the corner's own center.
-                for path in band_path(8.2) {
-                    stroke_path(pm, &path, Rgba::new(0, 0, 0, (70.0 * a) as u8), 1.0 * s, LineCap::Round);
-                }
-                for path in band_path(-8.2) {
-                    stroke_path(pm, &path, Rgba::new(255, 255, 255, (90.0 * a) as u8), 1.0 * s, LineCap::Round);
-                }
-                for path in band_path(1.5) {
-                    stroke_path(pm, &path, Rgba::new(255, 255, 255, (46.0 * a) as u8), 6.0 * s, LineCap::Round);
-                }
-                for path in band_path(7.6) {
-                    stroke_path(pm, &path, Rgba::new(255, 255, 255, (130.0 * a) as u8), 1.2 * s, LineCap::Round);
-                }
-                for path in band_path(-7.6) {
-                    stroke_path(pm, &path, Rgba::new(0, 0, 0, (90.0 * a) as u8), 1.4 * s, LineCap::Round);
-                }
+                // Band fill/shadow/rim are NOT painted here anymore
+                // (2026-12-18, Saidie: "Fail glass imitation"). The band
+                // alpha shape lives on the ncom-dial-glass layer surface
+                // where hyprliquid refracts it for real; this surface
+                // carries only the marks above the lens (isolated lens
+                // layer: scene bends through glass, marks undisplaced).
                 // Knurl teeth: dense facets on the outer rim, alternating
                 // light/shadow so the rim reads tactile like a camera dial.
                 {

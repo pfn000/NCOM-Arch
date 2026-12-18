@@ -43,12 +43,19 @@ use wayland_client::{
 };
 
 pub const LAYER_NAMESPACE: &str = "ncom-arch-overlay";
+/// Dial-only glass surface: hyprliquid refracts its band alpha shape;
+/// marks (knurl/numerals/index/percent) render on the main overlay above.
+pub const DIAL_GLASS_NAMESPACE: &str = "ncom-dial-glass";
 
 struct OutputSurface {
     wl_output: wl_output::WlOutput,
     output_name: String,
     layer: LayerSurface,
     pool: SlotPool,
+    glass_layer: LayerSurface,
+    glass_pool: SlotPool,
+    glass_configured: bool,
+    last_glass_sig: Vec<(String, i64, i64, i64, i64, i64, i64, bool)>,
     width: u32,
     height: u32,
     scale: i32,
@@ -115,6 +122,27 @@ impl AppState {
             .unwrap_or_else(|| format!("output-{}", wl_output.id().protocol_id()));
         let scale = info.as_ref().map(|i| i.scale_factor.max(1)).unwrap_or(1);
 
+        // Glass surface first so the marks overlay stacks above it.
+        let glass_surface = self.compositor.create_surface(qh);
+        glass_surface.set_buffer_scale(scale);
+        let glass_layer = self.layer_shell.create_layer_surface(
+            qh,
+            glass_surface,
+            Layer::Overlay,
+            Some(DIAL_GLASS_NAMESPACE),
+            Some(&wl_output),
+        );
+        glass_layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        glass_layer.set_margin(0, 0, 0, 0);
+        glass_layer.set_exclusive_zone(-1);
+        glass_layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        glass_layer.set_size(0, 0);
+        // Always click-through: dial input stays on the main overlay.
+        if let Ok(empty) = Region::new(&self.compositor) {
+            glass_layer.wl_surface().set_input_region(Some(empty.wl_region()));
+        }
+        glass_layer.commit();
+
         let surface = self.compositor.create_surface(qh);
         surface.set_buffer_scale(scale);
         let layer = self.layer_shell.create_layer_surface(
@@ -137,11 +165,16 @@ impl AppState {
         layer.commit();
 
         let pool = SlotPool::new(512 * 512 * 4, &self.shm).expect("create wl_shm SlotPool");
+        let glass_pool = SlotPool::new(512 * 512 * 4, &self.shm).expect("create glass wl_shm SlotPool");
         self.outputs.push(OutputSurface {
             wl_output,
             output_name,
             layer,
             pool,
+            glass_layer,
+            glass_pool,
+            glass_configured: false,
+            last_glass_sig: Vec::new(),
             width: 0,
             height: 0,
             scale,
@@ -180,6 +213,51 @@ impl AppState {
             let view = self
                 .controller
                 .build_output_view(&out.output_name, out.width, out.height);
+
+            // Dial glass surface: redraw when dial alpha/rotation/rect
+            // changes (fade included — alpha is in the signature, and we
+            // commit even when only alpha moved).
+            {
+                let sig: Vec<(String, i64, i64, i64, i64, i64, i64, bool)> = view
+                    .windows
+                    .iter()
+                    .flat_map(|w| {
+                        [(w.dial, 0i64), (w.hdial, 1i64)].into_iter().filter_map(move |(d, horiz)| {
+                            d.map(|d| (
+                                w.info.address.clone(),
+                                horiz,
+                                (d.alpha * 200.0) as i64,
+                                (d.rotation * 4.0) as i64,
+                                (w.rect.x * 2.0) as i64,
+                                (w.rect.y * 2.0) as i64,
+                                ((w.rect.w + w.rect.h) * 2.0) as i64,
+                                d.dragging,
+                            ))
+                        })
+                    })
+                    .collect();
+                if out.glass_configured && sig != out.last_glass_sig {
+                    out.last_glass_sig = sig;
+                    let gscale = out.scale.max(1);
+                    let gpx_w = out.width.saturating_mul(gscale as u32);
+                    let gpx_h = out.height.saturating_mul(gscale as u32);
+                    if let Some(pixmap) = self.renderer.render_dial_glass(&view, gpx_w, gpx_h, gscale as f32) {
+                        if let Ok((buffer, canvas)) = out.glass_pool.create_buffer(
+                            gpx_w as i32,
+                            gpx_h as i32,
+                            (gpx_w * 4) as i32,
+                            wl_shm::Format::Argb8888,
+                        ) {
+                            Renderer::blit_rgba_to_argb8888(&pixmap, canvas);
+                            let surf = out.glass_layer.wl_surface();
+                            surf.set_buffer_scale(gscale);
+                            let _ = buffer.attach_to(surf);
+                            surf.damage_buffer(0, 0, gpx_w as i32, gpx_h as i32);
+                            surf.commit();
+                        }
+                    }
+                }
+            }
 
             // Update strict minimal click-through input region whenever it changes.
             let quantized: Vec<(i32, i32, i32, i32)> = view
@@ -425,7 +503,7 @@ impl CompositorHandler for AppState {
         if let Some(out) = self
             .outputs
             .iter_mut()
-            .find(|o| o.layer.wl_surface() == surface)
+            .find(|o| o.layer.wl_surface() == surface || o.glass_layer.wl_surface() == surface)
         {
             let f = new_factor.max(1);
             if out.scale != f {
@@ -507,6 +585,11 @@ impl OutputHandler for AppState {
 
 impl LayerShellHandler for AppState {
     fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, layer: &LayerSurface) {
+        for o in &mut self.outputs {
+            if o.glass_layer.wl_surface() == layer.wl_surface() {
+                o.glass_configured = false;
+            }
+        }
         self.outputs.retain(|o| o.layer.wl_surface() != layer.wl_surface());
         if self.outputs.is_empty() {
             self.exit = true;
@@ -521,6 +604,15 @@ impl LayerShellHandler for AppState {
         configure: LayerSurfaceConfigure,
         _serial: u32,
     ) {
+        if let Some(out) = self
+            .outputs
+            .iter_mut()
+            .find(|o| o.glass_layer.wl_surface() == layer.wl_surface())
+        {
+            out.glass_configured = true;
+            out.last_glass_sig.clear();
+            out.dirty = true;
+        }
         if let Some(out) = self
             .outputs
             .iter_mut()
