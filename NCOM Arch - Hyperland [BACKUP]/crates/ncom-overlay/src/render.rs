@@ -820,12 +820,36 @@ impl Renderer {
                 };
                 // Cylinder shading: dark base, bright center ridge, edge
                 // shadows — the band reads as a rounded metal rim.
+                // Cast shadow just inside the band: tight edge + real
+                // shadow = solid physical object (design language axis 1).
+                for path in band_path(-10.5) {
+                    stroke_path(pm, &path, Rgba::new(0, 0, 0, (90.0 * a) as u8), 5.0 * s, LineCap::Round);
+                }
                 for path in band_path(0.0) {
-                    let fill_a = (if d.dragging { 0xE8 } else { 0xD2 }) as f64 * a;
+                    let fill_a = (if d.dragging { 0xD8 } else { 0xB8 }) as f64 * a;
+                    // Dark translucent glass tinted with the scene accent:
+                    // content hue shows through, never flat grey wash
+                    // (measured glass criteria; liquid-glass-ui pick).
+                    let acc = accent();
+                    let glass = Rgba::new(
+                        (14.0 + acc.r as f64 * 0.16) as u8,
+                        (16.0 + acc.g as f64 * 0.16) as u8,
+                        (20.0 + acc.b as f64 * 0.16) as u8,
+                        fill_a as u8,
+                    );
                     // Round caps (radius = half band width): ends are
                     // semicircles, inner radius = outer radius - band
                     // width on the corner's own center (Saidie).
-                    stroke_path(pm, &path, pal.surface_fill.with_alpha(fill_a as u8), 17.0 * s, LineCap::Round);
+                    stroke_path(pm, &path, glass, 17.0 * s, LineCap::Round);
+                }
+                // Outer edge emission: scene-blue light bleeding through
+                // the glass rim (glass-slab pick), specified emission at
+                // the rim only, soft halo falling off outward.
+                for path in band_path(9.6) {
+                    stroke_path(pm, &path, accent().with_alpha((52.0 * a) as u8), 3.2 * s, LineCap::Round);
+                }
+                for path in band_path(8.4) {
+                    stroke_path(pm, &path, accent().with_alpha((150.0 * a) as u8), 1.4 * s, LineCap::Round);
                 }
                 // Concentric edge definition on the corner's own center.
                 for path in band_path(8.2) {
@@ -1012,6 +1036,9 @@ impl Renderer {
                 pb.move_to((px - nx * 8.0) as f32 * s, (py - ny * 8.0) as f32 * s);
                 pb.line_to((px + nx * 8.0) as f32 * s, (py + ny * 8.0) as f32 * s);
                 if let Some(path) = pb.finish() {
+                    // Internal light halo (rocker pick, restrained): glow
+                    // gathers around the notch, then the thick notch itself.
+                    stroke_path(pm, &path, accent().with_alpha((70.0 * a) as u8), 7.0 * s, LineCap::Round);
                     stroke_path(pm, &path, accent().with_alpha((255.0 * a) as u8), 3.0 * s, LineCap::Round);
                 }
                 let dot = RectF::new(px + nx * 8.0 - 3.5, py + ny * 8.0 - 3.5, 7.0, 7.0);
