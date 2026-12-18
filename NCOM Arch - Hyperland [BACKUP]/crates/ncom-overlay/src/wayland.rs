@@ -46,6 +46,10 @@ pub const LAYER_NAMESPACE: &str = "ncom-arch-overlay";
 /// Dial-only glass surface: hyprliquid refracts its band alpha shape;
 /// marks (knurl/numerals/index/percent) render on the main overlay above.
 pub const DIAL_GLASS_NAMESPACE: &str = "ncom-dial-glass";
+/// Popover glass surface: info panel / dots menu / settings panel alpha
+/// shape, refracted by hyprliquid (corner_radius 24); text/marks render
+/// on the main overlay above, undisplaced.
+pub const POPOVER_GLASS_NAMESPACE: &str = "ncom-popover-glass";
 
 struct OutputSurface {
     wl_output: wl_output::WlOutput,
@@ -56,6 +60,10 @@ struct OutputSurface {
     glass_pool: SlotPool,
     glass_configured: bool,
     last_glass_sig: Vec<(String, i64, i64, i64, i64, i64, i64, bool)>,
+    pop_glass_layer: LayerSurface,
+    pop_glass_pool: SlotPool,
+    pop_glass_configured: bool,
+    last_pop_sig: Option<(String, i64, i64, i64, i64)>,
     width: u32,
     height: u32,
     scale: i32,
@@ -143,6 +151,25 @@ impl AppState {
         }
         glass_layer.commit();
 
+        let pop_surface = self.compositor.create_surface(qh);
+        pop_surface.set_buffer_scale(scale);
+        let pop_glass_layer = self.layer_shell.create_layer_surface(
+            qh,
+            pop_surface,
+            Layer::Overlay,
+            Some(POPOVER_GLASS_NAMESPACE),
+            Some(&wl_output),
+        );
+        pop_glass_layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        pop_glass_layer.set_margin(0, 0, 0, 0);
+        pop_glass_layer.set_exclusive_zone(-1);
+        pop_glass_layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        pop_glass_layer.set_size(0, 0);
+        if let Ok(empty) = Region::new(&self.compositor) {
+            pop_glass_layer.wl_surface().set_input_region(Some(empty.wl_region()));
+        }
+        pop_glass_layer.commit();
+
         let surface = self.compositor.create_surface(qh);
         surface.set_buffer_scale(scale);
         let layer = self.layer_shell.create_layer_surface(
@@ -166,6 +193,7 @@ impl AppState {
 
         let pool = SlotPool::new(512 * 512 * 4, &self.shm).expect("create wl_shm SlotPool");
         let glass_pool = SlotPool::new(512 * 512 * 4, &self.shm).expect("create glass wl_shm SlotPool");
+        let pop_glass_pool = SlotPool::new(512 * 512 * 4, &self.shm).expect("create popover glass wl_shm SlotPool");
         self.outputs.push(OutputSurface {
             wl_output,
             output_name,
@@ -175,6 +203,10 @@ impl AppState {
             glass_pool,
             glass_configured: false,
             last_glass_sig: Vec::new(),
+            pop_glass_layer,
+            pop_glass_pool,
+            pop_glass_configured: false,
+            last_pop_sig: None,
             width: 0,
             height: 0,
             scale,
@@ -250,6 +282,38 @@ impl AppState {
                         ) {
                             Renderer::blit_rgba_to_argb8888(&pixmap, canvas);
                             let surf = out.glass_layer.wl_surface();
+                            surf.set_buffer_scale(gscale);
+                            let _ = buffer.attach_to(surf);
+                            surf.damage_buffer(0, 0, gpx_w as i32, gpx_h as i32);
+                            surf.commit();
+                        }
+                    }
+                }
+            }
+
+            // Popover glass surface: redraw on open/move/close.
+            {
+                let sig = view.popover.as_ref().map(|p| (
+                    format!("{:?}", p.kind),
+                    (p.rect.x * 2.0) as i64,
+                    (p.rect.y * 2.0) as i64,
+                    (p.rect.w * 2.0) as i64,
+                    (p.rect.h * 2.0) as i64,
+                ));
+                if out.pop_glass_configured && sig != out.last_pop_sig {
+                    out.last_pop_sig = sig;
+                    let gscale = out.scale.max(1);
+                    let gpx_w = out.width.saturating_mul(gscale as u32);
+                    let gpx_h = out.height.saturating_mul(gscale as u32);
+                    if let Some(pixmap) = self.renderer.render_popover_glass(&view, gpx_w, gpx_h, gscale as f32) {
+                        if let Ok((buffer, canvas)) = out.pop_glass_pool.create_buffer(
+                            gpx_w as i32,
+                            gpx_h as i32,
+                            (gpx_w * 4) as i32,
+                            wl_shm::Format::Argb8888,
+                        ) {
+                            Renderer::blit_rgba_to_argb8888(&pixmap, canvas);
+                            let surf = out.pop_glass_layer.wl_surface();
                             surf.set_buffer_scale(gscale);
                             let _ = buffer.attach_to(surf);
                             surf.damage_buffer(0, 0, gpx_w as i32, gpx_h as i32);
@@ -503,7 +567,7 @@ impl CompositorHandler for AppState {
         if let Some(out) = self
             .outputs
             .iter_mut()
-            .find(|o| o.layer.wl_surface() == surface || o.glass_layer.wl_surface() == surface)
+            .find(|o| o.layer.wl_surface() == surface || o.glass_layer.wl_surface() == surface || o.pop_glass_layer.wl_surface() == surface)
         {
             let f = new_factor.max(1);
             if out.scale != f {
@@ -589,6 +653,9 @@ impl LayerShellHandler for AppState {
             if o.glass_layer.wl_surface() == layer.wl_surface() {
                 o.glass_configured = false;
             }
+            if o.pop_glass_layer.wl_surface() == layer.wl_surface() {
+                o.pop_glass_configured = false;
+            }
         }
         self.outputs.retain(|o| o.layer.wl_surface() != layer.wl_surface());
         if self.outputs.is_empty() {
@@ -611,6 +678,17 @@ impl LayerShellHandler for AppState {
         {
             out.glass_configured = true;
             out.last_glass_sig.clear();
+            out.dirty = true;
+        }
+        if let Some(out) = self
+            .outputs
+            .iter_mut()
+            .find(|o| o.pop_glass_layer.wl_surface() == layer.wl_surface())
+        {
+            out.pop_glass_configured = true;
+            // Sentinel so the first render attaches an (empty) buffer and
+            // the surface exists before the first popover opens.
+            out.last_pop_sig = Some(("__init__".to_string(), 0, 0, 0, 0));
             out.dirty = true;
         }
         if let Some(out) = self

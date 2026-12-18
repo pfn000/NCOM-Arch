@@ -13,6 +13,7 @@ for ns in ncom-browser-chrome ncom-bar noctalia-bar-default noctalia-dock noctal
 done
 # Dial glass band (2026-12-18): real compositor refraction, radius ~half band width.
 hyprctl eval "hl.layer_rule({ name = \"ncom-glass-ncom-dial-glass\", match = { namespace = \"ncom-dial-glass\" }, blur = true, [\"hyprliquid:effect\"] = \"liquid_glass\", [\"hyprliquid:corner_radius\"] = 8, [\"hyprliquid:highlight_style\"] = 4, [\"hyprliquid:glass_dispersion\"] = true, [\"hyprliquid:vdf_map_mode\"] = 1, [\"hyprliquid:vdf_map_update_policy\"] = \"onchange\" })" >/dev/null 2>&1
+hyprctl eval "hl.layer_rule({ name = \"ncom-glass-ncom-popover-glass\", match = { namespace = \"ncom-popover-glass\" }, blur = true, [\"hyprliquid:effect\"] = \"liquid_glass\", [\"hyprliquid:corner_radius\"] = 24, [\"hyprliquid:highlight_style\"] = 4, [\"hyprliquid:glass_dispersion\"] = true, [\"hyprliquid:vdf_map_mode\"] = 1, [\"hyprliquid:vdf_map_update_policy\"] = \"onchange\" })" >/dev/null 2>&1
 # Launcher fullscreen: acrylic frost, NOT liquid_glass refraction (2026-12-12:
 # clear refraction blended browser text sharp through tiles at any scrim alpha).
 hyprctl eval "hl.layer_rule({ name = \"ncom-launcher-acrylic\", match = { namespace = \"ncom-launcher\" }, blur = true, [\"hyprliquid:effect\"] = \"acrylic\", [\"hyprliquid:color_scheme\"] = \"dark\", [\"hyprliquid:tint_color\"] = \"0xcc0a1220\", [\"hyprliquid:brightness\"] = 0.6 })" >/dev/null 2>&1

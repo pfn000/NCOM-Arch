@@ -301,6 +301,48 @@ impl Renderer {
         Some(pixmap)
     }
 
+    /// Popover glass layer: ONLY the panel alpha shape (+ cast shadow)
+    /// for the ncom-popover-glass surface hyprliquid refracts (corner 24).
+    /// Info panel / dots menu / settings share the dial's glass
+    /// translation instead of painted raster panels (Saidie 2026-12-18:
+    /// "the inner settings and stuff don't share the same translation
+    /// with the transparency blur").
+    pub fn render_popover_glass(
+        &self,
+        view: &OutputView,
+        px_w: u32,
+        px_h: u32,
+        scale: f32,
+    ) -> Option<Pixmap> {
+        let mut pixmap = Pixmap::new(px_w.max(1), px_h.max(1))?;
+        let mut pm = pixmap.as_mut();
+        if let Some(pop) = &view.popover {
+            let r = pop.rect;
+            // Cast shadow under the glass.
+            for i in (0..4).rev() {
+                let e = i as f32 * 2.0;
+                let sh = RectF::new(r.x - e as f64, r.y + 4.0 - e as f64 * 0.5, r.w + e as f64 * 2.0, r.h + e as f64 * 2.0);
+                if let Some(p) = rounded_rect_path(sh, 18.0 + e, scale) {
+                    fill_path(&mut pm, &p, Rgba::new(0, 0, 0, 26 - i * 5));
+                }
+            }
+            // Smoked accent-tinted alpha shape; hyprliquid refracts and
+            // blurs the backdrop through it. Alpha low enough that scene
+            // color shows, high enough that text above stays legible.
+            if let Some(p) = rounded_rect_path(r, 18.0, scale) {
+                let acc = accent();
+                let glass = Rgba::new(
+                    (12.0 + acc.r as f64 * 0.10) as u8,
+                    (14.0 + acc.g as f64 * 0.10) as u8,
+                    (18.0 + acc.b as f64 * 0.10) as u8,
+                    0xA8,
+                );
+                fill_path(&mut pm, &p, glass);
+            }
+        }
+        Some(pixmap)
+    }
+
     /// Damage-region render: clear only `damage` (logical coords) on the
     /// persistent surface and redraw the scene elements intersecting it.
     /// Returns false when the surface had to be (re)created, meaning the
@@ -311,10 +353,20 @@ impl Renderer {
         view: &OutputView,
         px_w: u32,
         px_h: u32,
-        scale: f32,
+        scale_in: f32,
         now_ms: f64,
         damage: &[RectF],
     ) -> bool {
+        // latUX vector translation (2026-12-18): marks are path geometry
+        // translated mathematically, rasterized at 2x and box-downscaled
+        // into the persistent surface. Scale-1 rasterization aliased the
+        // knurl (3.2px spacing), numerals and tightline edges — the
+        // artifacts Saidie called out. Honest name: supersampled vector
+        // rendering, not SVG document rendering (resvg measured available
+        // but per-frame SVG parsing is the wrong mechanism for animated
+        // marks).
+        const SS: u32 = 2;
+        let scale = scale_in * SS as f32;
         let mut slot = self.surface.borrow_mut();
         let recreated = match slot.as_ref() {
             Some(pm) => pm.width() != px_w || pm.height() != px_h,
@@ -326,8 +378,12 @@ impl Renderer {
                 return false;
             }
         }
-        let pixmap = slot.as_mut().unwrap();
-        let mut pm = pixmap.as_mut();
+        // Draw into a 2x temp; downscaled into the persistent surface below.
+        let mut temp = match Pixmap::new(px_w.saturating_mul(SS).max(1), px_h.saturating_mul(SS).max(1)) {
+            Some(t) => t,
+            None => return false,
+        };
+        let mut pm = temp.as_mut();
         let pal = GlassPalette::adaptive(ctrl.state.theme, ctrl.settings.high_contrast);
         // Clear damaged regions.
         let mut clear = Paint::default();
@@ -385,6 +441,36 @@ impl Renderer {
                         PopoverKind::Settings { .. } => {
                             self.draw_settings_popover(&mut pm, ctrl, pop.rect, &pal, scale);
                         }
+                    }
+                }
+            }
+        }
+        // Box-downscale damaged rects from the 2x temp into the persistent
+        // surface (premultiplied RGBA both sides, plain average is correct).
+        {
+            let pixmap = slot.as_mut().unwrap();
+            let (tw, th) = (temp.width() as i32, temp.height() as i32);
+            let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
+            let src = temp.data().to_vec();
+            let dst = pixmap.data_mut();
+            for d in damage {
+                let x0 = ((d.x as f32 * scale_in).floor() as i32).clamp(0, pw);
+                let y0 = ((d.y as f32 * scale_in).floor() as i32).clamp(0, ph);
+                let x1 = ((d.right() as f32 * scale_in).ceil() as i32).clamp(0, pw);
+                let y1 = ((d.bottom() as f32 * scale_in).ceil() as i32).clamp(0, ph);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let mut acc = [0u32; 4];
+                        for dy in 0..SS as i32 {
+                            for dx in 0..SS as i32 {
+                                let sx = (x * SS as i32 + dx).clamp(0, tw - 1);
+                                let sy = (y * SS as i32 + dy).clamp(0, th - 1);
+                                let i = ((sy * tw + sx) * 4) as usize;
+                                for c in 0..4 { acc[c] += src[i + c] as u32; }
+                            }
+                        }
+                        let o = ((y * pw + x) * 4) as usize;
+                        for c in 0..4 { dst[o + c] = (acc[c] / (SS * SS)) as u8; }
                     }
                 }
             }
@@ -1420,7 +1506,27 @@ impl Renderer {
     }
 
     fn draw_glass_card(&self, pm: &mut PixmapMut<'_>, r: RectF, radius: f32, pal: &GlassPalette, s: f32) {
-        self.draw_glass_surface(pm, r, radius, pal.surface_fill, pal, s);
+        // Panel body is real compositor glass now (ncom-popover-glass
+        // layer under this overlay). Above the lens only the tightline
+        // rim + top specular remain — no painted fill, no fake blur.
+        if let Some(p) = rounded_rect_path(r, radius, s) {
+            stroke_path(pm, &p, pal.surface_rim_inner, 0.9 * s, LineCap::Round);
+        }
+        let band = RectF::new(r.x + 2.2, r.y + 2.2, (r.w - 4.4).max(1.0), (r.h - 4.4).max(1.0));
+        if let Some(bp) = rounded_rect_path(band, (radius - 2.0).max(2.0), s) {
+            if let Some(g) = Self::vgrad(
+                r.x as f32 * s,
+                r.y as f32 * s,
+                r.bottom() as f32 * s,
+                &[
+                    (0.0, Rgba::new(255, 255, 255, 34)),
+                    (0.45, Rgba::new(255, 255, 255, 6)),
+                    (1.0, Rgba::new(255, 255, 255, 14)),
+                ],
+            ) {
+                Self::stroke_grad(pm, &bp, g, 3.0 * s, LineCap::Round);
+            }
+        }
     }
 
     fn draw_divider(&self, pm: &mut PixmapMut<'_>, x: f64, y: f64, w: f64, pal: &GlassPalette, s: f32) {
