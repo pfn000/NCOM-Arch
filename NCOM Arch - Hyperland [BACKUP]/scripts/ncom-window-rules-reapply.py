@@ -26,6 +26,8 @@ def env():
 def hyprctl(*a):
     return subprocess.run(["hyprctl",*a],capture_output=True,text=True,env=env(),timeout=10)
 def apply_rules():
+    # dead-space fix 2026-12-18: gaps_out 20 -> 8 (Saidie gripe); lua edit avoided (plugin reload segfault)
+    hyprctl("eval","hl.config({ general = { gaps_out = 8 } })")
     hyprctl("eval","hl.layer_rule({ name = \"ncom-launcher-acrylic\", match = { namespace = \"ncom-launcher\" }, blur = true, [\"hyprliquid:effect\"] = \"acrylic\", [\"hyprliquid:color_scheme\"] = \"dark\", [\"hyprliquid:tint_color\"] = \"0xcc0a1220\", [\"hyprliquid:brightness\"] = 0.6 })")
 TARGETS={"OuijaBoard Phone":(956,96,390,660),"OuijaBoard":(403,64,560,700)}
 STORE_LEFT=(20,56,920,692)    # beside phone, 16px gap
