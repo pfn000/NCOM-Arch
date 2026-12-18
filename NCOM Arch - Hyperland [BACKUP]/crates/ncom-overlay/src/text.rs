@@ -110,6 +110,32 @@ impl TextEngine {
         color: Rgba,
         scale: f32,
     ) {
+        // Saidie 2026-12-18: white text on glass needs a slight glow so it
+        // stays visible over refracted content. Soft dark halo under bright
+        // glyphs only; geometry/layout identical, slight not neon.
+        let lum = 0.2126 * color.r as f32 + 0.7152 * color.g as f32 + 0.0722 * color.b as f32;
+        if lum > 150.0 && color.a > 0 {
+            let glow = Rgba { r: 10, g: 10, b: 10, a: 110 };
+            let o = 0.9;
+            for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o), (-o, -o), (o, -o), (-o, o), (o, o), (0.0, 1.4)] {
+                self.draw_impl(pixmap, text, x + dx, y + dy, size_px, bold, glow, scale);
+            }
+        }
+        self.draw_impl(pixmap, text, x, y, size_px, bold, color, scale);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_impl(
+        &self,
+        pixmap: &mut PixmapMut<'_>,
+        text: &str,
+        x: f32,
+        y: f32,
+        size_px: f32,
+        bold: bool,
+        color: Rgba,
+        scale: f32,
+    ) {
         let Some(font) = self.font(bold) else {
             return;
         };

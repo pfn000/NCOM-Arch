@@ -1386,13 +1386,11 @@ impl Renderer {
 
         let row_x = r.x + 10.0;
         let row_w = r.w - 20.0;
-        self.draw_menu_row(pm, RectF::new(row_x, r.y + 42.0, row_w, 28.0), "Minimize", "↓", is_popover_hovered(&ctrl.hover, "menu_min"), false, pal, s);
-        let max_label = if win.info.maximized { "Restore Size" } else { "Maximize" };
-        self.draw_menu_row(pm, RectF::new(row_x, r.y + 72.0, row_w, 28.0), max_label, "↑", is_popover_hovered(&ctrl.hover, "menu_max"), false, pal, s);
-
+        // Saidie 2026-12-18: no Minimize/Maximize rows — pill down/up
+        // gestures already do that; menu rows are not duplicates.
         // Compact 3-way Snap Strip
         let snap_w = (row_w - 12.0) / 3.0;
-        let snap_y = r.y + 108.0;
+        let snap_y = r.y + 44.0;
         for (idx, (id, lbl)) in [
             ("menu_snap_left", "Left"),
             ("menu_snap_top", "Full"),
@@ -1420,15 +1418,15 @@ impl Renderer {
             );
         }
 
-        self.draw_toggle_row(pm, RectF::new(row_x, r.y + 144.0, row_w, 28.0), "Floating", win.info.floating, is_popover_hovered(&ctrl.hover, "menu_float"), pal, s);
-        self.draw_toggle_row(pm, RectF::new(row_x, r.y + 174.0, row_w, 28.0), "Keep on Top", win.info.pinned, is_popover_hovered(&ctrl.hover, "menu_pin"), pal, s);
+        self.draw_toggle_row(pm, RectF::new(row_x, r.y + 80.0, row_w, 28.0), "Floating", win.info.floating, is_popover_hovered(&ctrl.hover, "menu_float"), pal, s);
+        self.draw_toggle_row(pm, RectF::new(row_x, r.y + 110.0, row_w, 28.0), "Keep on Top", win.info.pinned, is_popover_hovered(&ctrl.hover, "menu_pin"), pal, s);
 
-        self.draw_divider(pm, r.x + 12.0, r.y + 204.0, r.w - 24.0, pal, s);
-        self.draw_menu_row(pm, RectF::new(row_x, r.y + 208.0, row_w, 28.0), "Info & Properties", "", is_popover_hovered(&ctrl.hover, "menu_props"), false, pal, s);
-        self.draw_menu_row(pm, RectF::new(row_x, r.y + 238.0, row_w, 28.0), "Settings…", "", is_popover_hovered(&ctrl.hover, "menu_settings"), false, pal, s);
+        self.draw_divider(pm, r.x + 12.0, r.y + 140.0, r.w - 24.0, pal, s);
+        self.draw_menu_row(pm, RectF::new(row_x, r.y + 144.0, row_w, 28.0), "Info & Properties", "", is_popover_hovered(&ctrl.hover, "menu_props"), false, pal, s);
+        self.draw_menu_row(pm, RectF::new(row_x, r.y + 174.0, row_w, 28.0), "Settings…", "", is_popover_hovered(&ctrl.hover, "menu_settings"), false, pal, s);
 
-        self.draw_divider(pm, r.x + 12.0, r.y + 271.0, r.w - 24.0, pal, s);
-        self.draw_menu_row(pm, RectF::new(row_x, r.y + 276.0, row_w, 30.0), "Close Window", "↗", is_popover_hovered(&ctrl.hover, "menu_close"), true, pal, s);
+        self.draw_divider(pm, r.x + 12.0, r.y + 207.0, r.w - 24.0, pal, s);
+        self.draw_menu_row(pm, RectF::new(row_x, r.y + 212.0, row_w, 30.0), "Close Window", "↗", is_popover_hovered(&ctrl.hover, "menu_close"), true, pal, s);
     }
 
     fn draw_settings_popover(

@@ -2020,7 +2020,7 @@ impl OverlayController {
             }
             PopoverKind::AppMenu { address } => {
                 let card_w = 236.0;
-                let card_h = 316.0;
+                let card_h = 252.0;
                 let x = (win.anatomy.dots_center.x - card_w * 0.5)
                     .clamp(work_area.x + 8.0, (work_area.right() - card_w - 8.0).max(work_area.x + 8.0));
                 let y = (win.rect.y + 28.0)
@@ -2030,23 +2030,8 @@ impl OverlayController {
                 let row_x = x + 10.0;
                 let row_w = card_w - 20.0;
                 let snap_w = (row_w - 12.0) / 3.0;
-                let snap_y = y + 108.0;
-                let quarter_w = (row_w - 18.0) / 4.0;
-                let quarter_y = y + 140.0;
+                let snap_y = y + 44.0;
                 let items = vec![
-                    PopoverHitItem {
-                        id: "menu_min",
-                        rect: RectF::new(row_x, y + 42.0, row_w, 28.0),
-                        action: PopoverAction::Minimize(address.clone()),
-                    },
-                    PopoverHitItem {
-                        id: "menu_max",
-                        rect: RectF::new(row_x, y + 72.0, row_w, 28.0),
-                        action: PopoverAction::MaximizeOrRestore {
-                            address: address.clone(),
-                            maximized: win.info.maximized,
-                        },
-                    },
                     PopoverHitItem {
                         id: "menu_snap_left",
                         rect: RectF::new(row_x, snap_y, snap_w, 26.0),
@@ -2072,60 +2057,28 @@ impl OverlayController {
                         },
                     },
                     PopoverHitItem {
-                        id: "menu_q_tl",
-                        rect: RectF::new(row_x, quarter_y, quarter_w, 26.0),
-                        action: PopoverAction::Snap {
-                            address: address.clone(),
-                            edge: SnapEdge::TopLeft,
-                        },
-                    },
-                    PopoverHitItem {
-                        id: "menu_q_tr",
-                        rect: RectF::new(row_x + quarter_w + 6.0, quarter_y, quarter_w, 26.0),
-                        action: PopoverAction::Snap {
-                            address: address.clone(),
-                            edge: SnapEdge::TopRight,
-                        },
-                    },
-                    PopoverHitItem {
-                        id: "menu_q_bl",
-                        rect: RectF::new(row_x + (quarter_w + 6.0) * 2.0, quarter_y, quarter_w, 26.0),
-                        action: PopoverAction::Snap {
-                            address: address.clone(),
-                            edge: SnapEdge::BottomLeft,
-                        },
-                    },
-                    PopoverHitItem {
-                        id: "menu_q_br",
-                        rect: RectF::new(row_x + (quarter_w + 6.0) * 3.0, quarter_y, quarter_w, 26.0),
-                        action: PopoverAction::Snap {
-                            address: address.clone(),
-                            edge: SnapEdge::BottomRight,
-                        },
-                    },
-                    PopoverHitItem {
                         id: "menu_float",
-                        rect: RectF::new(row_x, y + 176.0, row_w, 28.0),
+                        rect: RectF::new(row_x, y + 80.0, row_w, 28.0),
                         action: PopoverAction::ToggleFloat(address.clone()),
                     },
                     PopoverHitItem {
                         id: "menu_pin",
-                        rect: RectF::new(row_x, y + 206.0, row_w, 28.0),
+                        rect: RectF::new(row_x, y + 110.0, row_w, 28.0),
                         action: PopoverAction::TogglePin(address.clone()),
                     },
                     PopoverHitItem {
                         id: "menu_props",
-                        rect: RectF::new(row_x, y + 240.0, row_w, 28.0),
+                        rect: RectF::new(row_x, y + 144.0, row_w, 28.0),
                         action: PopoverAction::OpenProperties(address.clone()),
                     },
                     PopoverHitItem {
                         id: "menu_settings",
-                        rect: RectF::new(row_x, y + 272.0, row_w, 28.0),
+                        rect: RectF::new(row_x, y + 174.0, row_w, 28.0),
                         action: PopoverAction::OpenSettings(address.clone()),
                     },
                     PopoverHitItem {
                         id: "menu_close",
-                        rect: RectF::new(row_x, y + 308.0, row_w, 30.0),
+                        rect: RectF::new(row_x, y + 212.0, row_w, 30.0),
                         action: PopoverAction::CloseWindow(address.clone()),
                     },
                 ];
