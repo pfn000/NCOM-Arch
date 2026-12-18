@@ -754,7 +754,7 @@ impl Renderer {
         // and curving around both corners, ending where the corner arcs
         // end. Dense knurl teeth with light/shadow facets on the outer
         // rim, numerals rotated tangentially like camera markings, a
-        // fixed orange index at the path midpoint. Hidden until
+        // fixed scene-blue index at the path midpoint. Hidden until
         // hover/scroll/drag.
         for (dial_opt, horizontal) in [(w.dial, false), (w.hdial, true)] {
         if let Some(d) = dial_opt {
@@ -859,14 +859,14 @@ impl Renderer {
                         let fade = (1.0 - end_t * end_t * 0.5) * a;
                         let light = i % 2 == 0;
                         let col = if light {
-                            Rgba::new(255, 255, 255, (150.0 * fade) as u8)
+                            Rgba::new(255, 255, 255, (210.0 * fade) as u8)
                         } else {
-                            Rgba::new(0, 0, 0, (130.0 * fade) as u8)
+                            Rgba::new(0, 0, 0, (170.0 * fade) as u8)
                         };
-                        let ox = px + nx * 8.4;
-                        let oy = py + ny * 8.4;
-                        let ix = px + nx * 4.6;
-                        let iy = py + ny * 4.6;
+                        let ox = px + nx * 8.6;
+                        let oy = py + ny * 8.6;
+                        let ix = px + nx * 3.8;
+                        let iy = py + ny * 3.8;
                         let mut pb = PathBuilder::new();
                         pb.move_to(ox as f32 * s, oy as f32 * s);
                         pb.line_to(ix as f32 * s, iy as f32 * s);
@@ -887,10 +887,20 @@ impl Renderer {
                     if point_covered(ix, iy) {
                         // midpoint hidden under another window: no label
                     } else {
-                    let cx = ix - inx * 16.0;
-                    let cy = iy - iny * 16.0;
+                    let cx = ix - inx * 22.0;
+                    let cy = iy - iny * 22.0;
                     let col = accent().with_alpha((255.0 * a) as u8);
-                    let size = 10.0f32;
+                    let size = 12.0f32;
+                    // Dark glass backing so the readout stays legible over
+                    // any app content (was bare 10px text on the window).
+                    {
+                        let tw0 = self.text.measure(&label, size, true);
+                        let back = RectF::new(cx - (tw0 as f64 / 2.0 + 7.0), cy - 10.0, tw0 as f64 + 14.0, 20.0);
+                        if let Some(bp) = rounded_rect_path(back, 10.0, s) {
+                            fill_path(pm, &bp, Rgba::new(10, 12, 16, (190.0 * a) as u8));
+                            stroke_path(pm, &bp, accent().with_alpha((120.0 * a) as u8), 1.0 * s, LineCap::Round);
+                        }
+                    }
                     let tw = self.text.measure(&label, size, true);
                     let pw = ((tw + 4.0) * s).ceil() as u32;
                     let ph = ((size + 4.0) * s).ceil() as u32;
@@ -922,6 +932,9 @@ impl Renderer {
                 // tangentially (tops pointing outward, camera-style).
                 let base = (d.rotation / step).floor() as i64;
                 for n in (base - 16)..=(base + 16) {
+                    // Declutter (2026-12-18): numerals every other step;
+                    // major ticks still mark every step.
+                    let show_numeral = n % 2 == 0;
                     let u = n as f64 * step;
                     let off = u - d.rotation;
                     if off.abs() > half - 4.0 {
@@ -946,9 +959,12 @@ impl Renderer {
                     if let Some(path) = pb.finish() {
                         stroke_path(pm, &path, col, (if near_index { 2.4 } else { 1.8 }) * s, LineCap::Round);
                     }
+                    if !show_numeral && !near_index {
+                        continue;
+                    }
                     let value = -n;
                     let label = format!("{value}");
-                    let size = if near_index { 9.5 } else { 8.5 };
+                    let size = if near_index { 10.5 } else { 9.5 };
                     let tw = self.text.measure(&label, size, true);
                     let ncol = if near_index {
                         accent().with_alpha((255.0 * a) as u8)
@@ -989,17 +1005,17 @@ impl Renderer {
                         pm.draw_pixmap(0, 0, tpm.as_ref(), &paint, tf, None);
                     }
                 }
-                // Fixed center index: orange line across the band + dot.
+                // Fixed center index: scene-blue thick notch across the band + dot.
                 let (px, py, nx, ny) = path_point(rect, 0.0);
                 if !point_covered(px, py) {
                 let mut pb = PathBuilder::new();
                 pb.move_to((px - nx * 8.0) as f32 * s, (py - ny * 8.0) as f32 * s);
                 pb.line_to((px + nx * 8.0) as f32 * s, (py + ny * 8.0) as f32 * s);
                 if let Some(path) = pb.finish() {
-                    stroke_path(pm, &path, accent().with_alpha((255.0 * a) as u8), 1.5 * s, LineCap::Round);
+                    stroke_path(pm, &path, accent().with_alpha((255.0 * a) as u8), 3.0 * s, LineCap::Round);
                 }
-                let dot = RectF::new(px + nx * 8.0 - 2.5, py + ny * 8.0 - 2.5, 5.0, 5.0);
-                if let Some(dp) = rounded_rect_path(dot, 2.5, s) {
+                let dot = RectF::new(px + nx * 8.0 - 3.5, py + ny * 8.0 - 3.5, 7.0, 7.0);
+                if let Some(dp) = rounded_rect_path(dot, 3.5, s) {
                     fill_path(pm, &dp, accent().with_alpha((255.0 * a) as u8));
                 }
                 }

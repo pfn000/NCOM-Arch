@@ -1142,8 +1142,15 @@ impl OverlayController {
             } else {
                 None
             };
-            // Pill + arc hide while either dial is in use (Saidie).
-            let controls_alpha = if w.focused {
+            // Pill + arc hide while scrolling (Saidie) - active wheel/drag
+            // only. Hover-revealing a dial must not make the perfected
+            // controls vanish (measured 2026-12-18: hover frame had no
+            // pill/arc). Fade tracks the active window, not reveal alpha.
+            let dial_active = self.dial.dragging
+                || self.h_dial.dragging
+                || self.last_tick_ms < self.dial.active_until_ms
+                || self.last_tick_ms < self.h_dial.active_until_ms;
+            let controls_alpha = if w.focused && dial_active {
                 (1.0 - self.dial.alpha.max(self.h_dial.alpha)) as f32
             } else {
                 1.0
